@@ -40,7 +40,7 @@ def _get_strides(shape):
 
 
 def _unflatten(storage, shape, strides, offset):
-    ''' Rebuild the list in the nested shape from the tensor '''
+    """Rebuild the list in the nested shape from the tensor"""
     if len(shape) == 0:
         return storage[offset]
 
@@ -62,3 +62,40 @@ class Tensor:
 
     def tolist(self):
         return _unflatten(self.storage, self.shape, self.strides, self.offset)
+
+    def __getitem__(self, index):
+        """Index into the tensor. Each index removes one dimension. Always returns a Tensor that shares storage with this one."""
+        if isinstance(index, int):
+            index = (index,)
+
+        dim_size = len(index)
+        if dim_size > len(self.shape):
+            raise IndexError(
+                f"too many indices for tensor: tensor is {len(self.shape)}-dimensional, but {dim_size} were indexed"
+            )
+
+        # Start from this tensor's own offset, not 0, so indexing a slice or "view" (e.g. t[1][0]) works.
+        position = self.offset
+
+        for i, idx in enumerate(index):
+            new_index = idx
+            if idx < 0:
+                new_index = idx + self.shape[i]
+            if new_index >= self.shape[i] or new_index < 0:
+                raise IndexError(
+                    f"index {idx} is out of bounds for dimension {i} with size {self.shape[i]}"
+                )
+            position += new_index * self.strides[i]
+
+        return self._create_view(
+            self.storage, self.shape[dim_size:], self.strides[dim_size:], position
+        )
+
+    @classmethod
+    def _create_view(cls, storage, shape, strides, offset):
+        obj = cls.__new__(cls)
+        obj.storage = storage
+        obj.shape = shape
+        obj.strides = strides
+        obj.offset = offset
+        return obj
