@@ -139,3 +139,26 @@ def test_out_of_bounds_index_raises(index):
 def test_too_many_indices_raises(data, index):
     with pytest.raises(IndexError):
         Tensor(data)[index]
+
+
+# match= checks it is *our* TypeError: a bare pytest.raises(TypeError) would
+# also pass on Python's own accidental "object of type 'NoneType' has no len()".
+@pytest.mark.parametrize(
+    "index",
+    [
+        True,  # bool is a subclass of int, but rejected on purpose
+        (0, True),
+        None,  # NumPy: newaxis, rejected for now
+        (0, None),
+        slice(0, 1),  # slicing not supported yet
+        (0, slice(0, 1)),
+        1.5,
+        (0, 1.5),
+        "a",
+        [1, 0],  # NumPy: fancy indexing (a copy), rejected
+    ],
+)
+def test_non_int_index_raises(index):
+    t = Tensor([[1, 2], [3, 4]])
+    with pytest.raises(TypeError, match="must be int"):
+        t[index]

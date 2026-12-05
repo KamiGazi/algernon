@@ -65,7 +65,8 @@ class Tensor:
 
     def __getitem__(self, index):
         """Index into the tensor. Each index removes one dimension. Always returns a Tensor that shares storage with this one."""
-        if isinstance(index, int):
+
+        if not isinstance(index, tuple):
             index = (index,)
 
         dim_size = len(index)
@@ -78,6 +79,10 @@ class Tensor:
         position = self.offset
 
         for i, idx in enumerate(index):
+            if not isinstance(idx, int) or isinstance(idx, bool):
+                raise TypeError(
+                    f"Index must be int, received {type(idx).__name__}: {idx!r}"
+                )
             new_index = idx
             if idx < 0:
                 new_index = idx + self.shape[i]
