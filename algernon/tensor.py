@@ -104,3 +104,43 @@ class Tensor:
         obj.strides = strides
         obj.offset = offset
         return obj
+
+    def permute(self, *permutation):
+
+        # check for tuple input, like t.permute((1,2,3))
+        if len(permutation) == 1 and isinstance(permutation[0], (tuple, list)):
+            permutation = permutation[0]
+
+        if len(permutation) != len(self.shape):
+            raise ValueError(
+                f"permute(): expected {len(self.shape)} dimensions for a {len(self.shape)}-D tensor, but got {len(permutation)}: {permutation}"
+            )
+
+        new_shape = []
+        new_strides = []
+        normalized_permutation = []
+
+        for idx in permutation:
+            if not isinstance(idx, int) or isinstance(idx, bool):
+                raise TypeError(
+                    f"permute(): dimension must be int, received {type(idx).__name__}: {idx!r}"
+                )
+            norm_index = idx
+            if idx < 0:
+                norm_index = idx + len(self.shape)
+            if norm_index >= len(self.shape) or norm_index < 0:
+                raise IndexError(
+                    f"permute(): dimension {idx} out of range. Expected in range of [-{len(self.shape)}, {len(self.shape) - 1}]"
+                )
+            normalized_permutation.append(norm_index)
+            new_shape.append(self.shape[norm_index])
+            new_strides.append(self.strides[norm_index])
+
+        if len(normalized_permutation) != len(set(normalized_permutation)):
+            raise ValueError(
+                f"permute(): duplicate dimensions are not allowed in input {permutation}, which normalizes to {tuple(normalized_permutation)}"
+            )
+
+        new_shape, new_strides = tuple(new_shape), tuple(new_strides)
+
+        return self._create_view(self.storage, new_shape, new_strides, self.offset)
