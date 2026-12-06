@@ -162,3 +162,101 @@ def test_non_int_index_raises(index):
     t = Tensor([[1, 2], [3, 4]])
     with pytest.raises(TypeError, match="must be int"):
         t[index]
+
+
+# ---------------------------------------------------------------------------
+# Permute
+# ---------------------------------------------------------------------------
+# Compared against PyTorch, not NumPy: torch's .stride() counts elements like
+# ours does, while NumPy's .strides counts bytes.
+
+torch = pytest.importorskip("torch")
+
+
+def all_permutations(ndim):
+    """Every ordering of the dims, plus the same orderings written with
+    negative dims (so (2, 0, 1) is also tested as (-1, -3, -2))."""
+    perms = list(itertools.permutations(range(ndim)))
+    return perms + [tuple(d - ndim for d in p) for p in perms]
+
+
+@pytest.mark.parametrize("data", CASES)
+def test_permute_matches_torch(data):
+    t, ref = Tensor(data), torch.tensor(data)
+    for perm in all_permutations(len(t.shape)):
+        # ref.permute(perm), not (*perm): torch's permute() crashes with no args.
+        result, expected = t.permute(*perm), ref.permute(perm)
+        assert result.shape == tuple(expected.shape), perm
+        # Strides mean nothing when there are no elements, and torch picks
+        # different ones than NumPy there, so only compare non-empty tensors.
+        if ref.numel() > 0:
+            assert result.strides == expected.stride(), perm
+        assert result.tolist() == expected.tolist(), perm
+
+
+def test_permute_2d_is_transpose():
+    t = Tensor([[1, 2, 3], [4, 5, 6]])
+    tt = t.permute(1, 0)
+    assert tt.shape == (3, 2)
+    assert tt.strides == (1, 3)
+    assert tt.tolist() == [[1, 4], [2, 5], [3, 6]]
+
+
+def test_permute_call_styles_agree():
+    t = Tensor([[[1, 2, 3], [4, 5, 6]], [[7, 8, 9], [10, 11, 12]]])
+    a, b, c = t.permute(2, 0, 1), t.permute((2, 0, 1)), t.permute([2, 0, 1])
+    assert a.shape == b.shape == c.shape
+    assert a.strides == b.strides == c.strides
+
+
+def test_permute_shares_storage_and_leaves_original_alone():
+    t = Tensor([[1, 2, 3], [4, 5, 6]])
+    p = t.permute(1, 0)
+    assert p.storage is t.storage
+    assert t.shape == (2, 3) and t.strides == (3, 1)
+
+
+def test_permute_twice_gets_back_original():
+    data = [[[1, 2, 3], [4, 5, 6]], [[7, 8, 9], [10, 11, 12]]]
+    t = Tensor(data)
+    back = t.permute(2, 0, 1).permute(1, 2, 0)
+    assert back.shape == t.shape
+    assert back.strides == t.strides
+    assert back.tolist() == data
+
+
+def test_permute_of_indexed_view_keeps_offset():
+    # t[1] starts partway into storage (offset != 0): permute must keep that.
+    data = [[[1, 2, 3], [4, 5, 6]], [[7, 8, 9], [10, 11, 12]]]
+    t, ref = Tensor(data), torch.tensor(data)
+    assert t[1].permute(1, 0).tolist() == ref[1].permute(1, 0).tolist()
+
+
+def test_index_after_permute():
+    data = [[[1, 2, 3], [4, 5, 6]], [[7, 8, 9], [10, 11, 12]]]
+    t, ref = Tensor(data), torch.tensor(data)
+    p, rp = t.permute(2, 0, 1), ref.permute(2, 0, 1)
+    for i in range(3):
+        assert p[i].tolist() == rp[i].tolist()
+        assert p[i, 1].tolist() == rp[i, 1].tolist()
+
+
+@pytest.mark.parametrize(
+    "perm, error",
+    [
+        ((0, 1), ValueError),  # too few dims
+        ((0, 1, 2, 3), ValueError),  # too many dims
+        ((0, 0, 1), ValueError),  # duplicate
+        ((-1, 2, 0), ValueError),  # duplicate after normalizing: -1 is 2
+        ((0, 1, 3), IndexError),  # out of range, positive side
+        ((-4, 0, 1), IndexError),  # out of range, negative side
+        ((0, 1.5, 2), TypeError),
+        ((True, 0, 2), TypeError),  # bool rejected, as in indexing
+        ((None, 0, 2), TypeError),
+        (([2, 0, 1.5],), TypeError),  # bad dim inside a list
+    ],
+)
+def test_permute_bad_dims_raise(perm, error):
+    t = Tensor([[[1, 2, 3], [4, 5, 6]], [[7, 8, 9], [10, 11, 12]]])
+    with pytest.raises(error):
+        t.permute(*perm)
